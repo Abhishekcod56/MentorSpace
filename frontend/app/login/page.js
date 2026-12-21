@@ -76,6 +76,8 @@ export default function LoginPage() {
             type={showPassword ? "text" : "password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            style={{ WebkitAppearance: "none", appearance: "none" }}
             className="w-full rounded-lg border p-3 pr-12 outline-none focus:border-indigo-500"
             placeholder="Enter your password"
           />

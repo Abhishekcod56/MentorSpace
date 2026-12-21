@@ -61,7 +61,7 @@ export default function RegisterPage() {
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg"
       >
-    
+
 
         <h1 className="mt-4 text-3xl font-bold">
           Create account
@@ -110,6 +110,8 @@ export default function RegisterPage() {
             type={showPassword ? "text" : "password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
+            style={{ WebkitAppearance: "none", appearance: "none" }}
             className="w-full rounded-lg border p-3 pr-12 outline-none focus:border-indigo-500"
             placeholder="At least 8 characters"
           />

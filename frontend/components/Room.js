@@ -595,7 +595,9 @@ export default function Room({ meetingId }) {
     setError("");
     setStatus("Ending meeting...");
 
-    socketRef.current?.emit("end-meeting");
+    socketRef.current?.emit("end-meeting", {
+  roomId: meetingId,
+});
   }
 
   if (!meetingId) {

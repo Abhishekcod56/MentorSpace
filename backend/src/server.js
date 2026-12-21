@@ -458,122 +458,112 @@ io.on("connection", (socket) => {
 
   // Only the mentor can permanently end the meeting.
   
-  // Only the actual meeting owner with a mentor profile can end the meeting.
-  socket.on("end-meeting", async () => {
-    const roomId = socket.meetingId;
-    const roomName = socket.roomName;
+ 
+ // Only the actual meeting owner with a mentor profile can end the meeting.
+socket.on("end-meeting", async ({ roomId: requestedRoomId } = {}) => {
+  // Use the meeting ID sent by the frontend if socket state is missing.
+  const roomId = requestedRoomId || socket.meetingId;
 
-    if (!roomId || !roomName) return;
+  if (!validUuid(roomId)) {
+    return socket.emit("room-error", "Invalid meeting ID.");
+  }
 
-    try {
-      // Verify the user's current role directly from Supabase.
-      const { data: profile, error: profileError } =
-        await supabaseAdmin
-          .from("profiles")
-          .select("id, role")
-          .eq("id", socket.user.id)
-          .single();
+  const roomName = `meeting:${roomId}`;
 
-      if (profileError || !profile) {
-        console.error("End meeting profile lookup error:", profileError);
-        return socket.emit(
-          "room-error",
-          "Could not verify your account. Please log in again."
-        );
-      }
+  try {
+    // Verify the user's current role.
+    const { data: profile, error: profileError } =
+      await supabaseAdmin
+        .from("profiles")
+        .select("id, role")
+        .eq("id", socket.user.id)
+        .single();
 
-      if (profile.role !== "mentor") {
-        console.error("End meeting rejected: user is not a mentor.", {
-          userId: socket.user.id,
-          role: profile.role,
-        });
+    if (profileError || !profile) {
+      console.error("End meeting profile lookup error:", profileError);
+      return socket.emit("room-error", "Could not verify your account.");
+    }
 
-        return socket.emit(
-          "room-error",
-          "Your account is not registered as a mentor. Please check your profile."
-        );
-      }
-
-      // Verify that this mentor owns this meeting.
-      const { data: meeting, error: meetingError } =
-        await supabaseAdmin
-          .from("meetings")
-          .select("id, mentor_id, status")
-          .eq("id", roomId)
-          .maybeSingle();
-
-      if (meetingError) {
-        console.error("End meeting lookup error:", meetingError);
-        return socket.emit(
-          "room-error",
-          "Could not verify this meeting."
-        );
-      }
-
-      if (!meeting || meeting.mentor_id !== socket.user.id) {
-        return socket.emit(
-          "room-error",
-          "You are not the mentor who created this meeting."
-        );
-      }
-
-      if (meeting.status !== "active") {
-        return socket.emit(
-          "room-error",
-          "This meeting is not currently active."
-        );
-      }
-
-      // Complete the meeting.
-      const { data: updated, error: updateError } =
-        await supabaseAdmin
-          .from("meetings")
-          .update({ status: "completed" })
-          .eq("id", roomId)
-          .eq("mentor_id", socket.user.id)
-          .eq("status", "active")
-          .select("id")
-          .maybeSingle();
-
-      if (updateError) {
-        console.error("End meeting update error:", updateError);
-        return socket.emit(
-          "room-error",
-          "Could not end the meeting. Please try again."
-        );
-      }
-
-      if (!updated) {
-        return socket.emit(
-          "room-error",
-          "This meeting has already ended or is no longer active."
-        );
-      }
-
-      // Notify both participants.
-      io.to(roomName).emit("meeting-ended");
-
-      const room = meetingRooms.get(roomId);
-
-      if (room) {
-        room.users.clear();
-        room.cursors.clear();
-        meetingRooms.delete(roomId);
-      }
-
-      console.log(
-        `${socket.user.full_name} ended meeting ${roomId}`
+    if (profile.role !== "mentor") {
+      return socket.emit(
+        "room-error",
+        "Only the mentor can end this meeting."
       );
+    }
 
-    } catch (err) {
-      console.error("End meeting error:", err);
+    // Verify that this mentor owns the meeting.
+    const { data: meeting, error: meetingError } =
+      await supabaseAdmin
+        .from("meetings")
+        .select("id, mentor_id, status")
+        .eq("id", roomId)
+        .maybeSingle();
 
-      socket.emit(
+    if (meetingError || !meeting) {
+      console.error("End meeting lookup error:", meetingError);
+      return socket.emit("room-error", "Could not find this meeting.");
+    }
+
+    if (meeting.mentor_id !== socket.user.id) {
+      return socket.emit(
+        "room-error",
+        "You are not the mentor who created this meeting."
+      );
+    }
+
+    if (!["active", "pending"].includes(meeting.status)) {
+      return socket.emit("room-error", "This meeting has already ended.");
+    }
+
+    // Permanently complete the meeting.
+    const { data: updated, error: updateError } =
+      await supabaseAdmin
+        .from("meetings")
+        .update({ status: "completed" })
+        .eq("id", roomId)
+        .eq("mentor_id", socket.user.id)
+        .in("status", ["active", "pending"])
+        .select("id")
+        .maybeSingle();
+
+    if (updateError) {
+      console.error("End meeting update error:", updateError);
+      return socket.emit(
         "room-error",
         "Could not end the meeting. Please try again."
       );
     }
-  });
+
+    if (!updated) {
+      return socket.emit("room-error", "This meeting has already ended.");
+    }
+
+    // Notify everyone still in the meeting room.
+    io.to(roomName).emit("meeting-ended");
+
+    // Clear temporary room state.
+    const room = meetingRooms.get(roomId);
+
+    if (room) {
+      room.users.clear();
+      room.cursors.clear();
+      meetingRooms.delete(roomId);
+    }
+
+    socket.leave(roomName);
+    clearSocketMeeting(socket);
+
+    console.log(
+      `${socket.user.full_name} ended meeting ${roomId}`
+    );
+  } catch (err) {
+    console.error("End meeting error:", err);
+    socket.emit(
+      "room-error",
+      "Could not end the meeting. Please try again."
+    );
+  }
+});
 
 
   function roomRoomsDeleteLater(roomId) {

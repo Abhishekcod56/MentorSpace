@@ -6,3 +6,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: #f8fafc; color: #0f172a; }
 button, input, select, textarea { font: inherit; }
+
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
